@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ภัยที่ 5: Malware Hunter ผู้พิทักษ์แอปปลอดภัย</title>
+    
+    <!-- Libraries -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body { font-family: 'Sarabun', sans-serif; background-color: #f1f5f9; }
+        .hero-banner {
+            background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+        }
+        .phone-mockup {
+            border: 10px solid #1e293b;
+            border-radius: 35px;
+            background: #ffffff;
+            height: 480px;
+            width: 100%;
+            max-width: 280px;
+            margin: 0 auto;
+            position: relative;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+        }
+        .btn-bounce:active { transform: scale(0.95); }
+        .fade-in { animation: fadeIn 0.4s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- Game Data ---
+        const LESSONS = [
+            {
+                title: "โหลดจาก Store เท่านั้น",
+                icon: "Download",
+                color: "bg-blue-100",
+                iconColor: "text-blue-600",
+                content: "จำไว้เด็กๆ! โหลดแอปผ่าน Google Play หรือ App Store เท่านั้นนะ ห้ามกดโหลดจากลิงก์แปลกๆ ในแชทเด็ดขาด เพราะไฟล์ .apk ข้างนอกอาจเป็นมัลแวร์!"
+            },
+            {
+                title: "เช็คสิทธิ์ก่อนกด",
+                icon: "Eye",
+                color: "bg-orange-100",
+                iconColor: "text-orange-600",
+                content: "ถ้าแอปไฟฉายขอใช้ 'ไมโครโฟน' หรือ 'รายชื่อเพื่อน' มันคือแอปปลอม! สังเกตการขอ Permission ให้ดีว่าเกินความจำเป็นไหม"
+            },
+            {
+                title: "อัปเดตคือเกราะ",
+                icon: "ShieldCheck",
+                color: "bg-green-100",
+                iconColor: "text-green-600",
+                content: "หมั่นอัปเดตระบบปฏิบัติการ (OS) เสมอ เพื่อปิดช่องโหว่ (Vulnerabilities) ที่แฮกเกอร์อาจใช้โจมตีโทรศัพท์ของเราได้"
+            }
+        ];
+
+        const LEVELS = [
+            {
+                name: "Flashlight Pro",
+                icon: "Flashlight",
+                source: "Link จาก SMS",
+                sourceSafe: false,
+                permission: "ต้องการเข้าถึง ไมโครโฟน และ รายชื่อผู้ติดต่อ",
+                isSafe: false,
+                feedbackCorrect: "ยอดเยี่ยม! แอปไฟฉายไม่จำเป็นต้องใช้ไมโครโฟน มันคือแอปปลอมแน่นอน!",
+                feedbackWrong: "ระวัง! แอปนี้จะขโมยรายชื่อติดต่อของเรานะ ไม่ควรอนุญาตเด็ดขาด"
+            },
+            {
+                name: "YouTube Kids",
+                icon: "PlayCircle",
+                source: "Google Play Store",
+                sourceSafe: true,
+                permission: "ต้องการเข้าถึง พื้นที่เก็บข้อมูล เพื่อบันทึกวิดีโอ",
+                isSafe: true,
+                feedbackCorrect: "ถูกต้อง! แอปนี้มาจาก Store ที่น่าเชื่อถือ และขอสิทธิ์ที่เหมาะสมกับงาน",
+                feedbackWrong: "อันนี้ปลอดภัยจ้า เพราะมาจาก Store ที่มีการตรวจสอบแล้ว"
+            },
+            {
+                name: "Update OS",
+                icon: "Settings",
+                source: "ระบบตัวเครื่อง",
+                sourceSafe: true,
+                permission: "ต้องการอัปเดตระบบความปลอดภัยรุ่นใหม่",
+                isSafe: true,
+                feedbackCorrect: "เยี่ยมมาก! การอัปเดตระบบช่วยปิดช่องโหว่และทำให้เครื่องปลอดภัยที่สุด",
+                feedbackWrong: "การอัปเดตระบบเป็นเรื่องดีนะ ช่วยให้เครื่องปลอดภัยจากแฮกเกอร์"
+            }
+        ];
+
+        // --- Audio Logic ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const playSfx = (freq, type = 'sine', duration = 0.2) => {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        };
+
+        // --- Fixed Icon Component using lucide.createIcons ---
+        const Icon = ({ name, className }) => {
+            const iconRef = useRef(null);
+            
+            useEffect(() => {
+                if (iconRef.current && window.lucide) {
+                    // Convert PascalCase to kebab-case for data-lucide attribute
+                    const kebabName = name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+                    iconRef.current.innerHTML = `<i data-lucide="${kebabName}"></i>`;
+                    window.lucide.createIcons({
+                        attrs: { class: className },
+                        nameAttr: 'data-lucide'
+                    });
+                }
+            }, [name, className]);
+
+            return <span ref={iconRef} className="inline-flex items-center justify-center" />;
+        };
+
+        // --- App Component ---
+        function App() {
+            const [screen, setScreen] = useState('start');
+            const [currentIdx, setCurrentIdx] = useState(0);
+            const [score, setScore] = useState(0);
+            const [feedback, setFeedback] = useState(null);
+            const [isMusicOn, setIsMusicOn] = useState(false);
+
+            useEffect(() => {
+                let interval;
+                if (isMusicOn) {
+                    interval = setInterval(() => playSfx(523.25, 'triangle', 0.05), 2000);
+                }
+                return () => clearInterval(interval);
+            }, [isMusicOn]);
+
+            const handleAnswer = (userAllowed) => {
+                const levelData = LEVELS[currentIdx];
+                const correct = (userAllowed === levelData.isSafe);
+                if (correct) {
+                    setScore(s => s + 1);
+                    playSfx(880, 'sine', 0.3);
+                } else {
+                    playSfx(220, 'sawtooth', 0.3);
+                }
+                setFeedback({
+                    correct,
+                    title: correct ? "เก่งมาก!" : "ว้า...เกือบถูก",
+                    text: correct ? levelData.feedbackCorrect : levelData.feedbackWrong
+                });
+            };
+
+            const nextLevel = () => {
+                setFeedback(null);
+                if (currentIdx < LEVELS.length - 1) {
+                    setCurrentIdx(currentIdx + 1);
+                } else {
+                    setScreen('final');
+                }
+            };
+
+            return (
+                <div className="min-h-screen flex items-center justify-center p-4">
+                    <div className="game-container w-full max-w-4xl bg-white rounded-[40px] shadow-2xl overflow-hidden relative border-4 border-white">
+                        
+                        <div className="absolute top-6 right-6 z-50">
+                            <button 
+                                onClick={() => setIsMusicOn(!isMusicOn)}
+                                className={`p-3 rounded-full transition-all shadow-lg ${isMusicOn ? 'bg-yellow-400 text-sky-900' : 'bg-white/20 text-white backdrop-blur-md'}`}
+                            >
+                                <Icon name={isMusicOn ? "Volume2" : "VolumeX"} className="w-6 h-6" />
+                            </button>
+                        </div>
+
+                        <div className="hero-banner p-10 text-center text-white relative">
+                            <div className="absolute top-0 left-0 w-full h-full opacity-10 pointer-events-none" 
+                                 style={{backgroundImage: 'radial-gradient(#fff 1px, transparent 1px)', backgroundSize: '20px 20px'}}></div>
+                            <div className="relative z-10">
+                                <span className="inline-block px-4 py-1 bg-yellow-400 text-sky-900 rounded-full text-xs font-black mb-3 uppercase tracking-tighter shadow-sm">
+                                    ภัยที่ 5 จาก 9 ภัยไซเบอร์
+                                </span>
+                                <h1 className="text-4xl md:text-5xl font-extrabold drop-shadow-md">แอปปลอมและมัลแวร์</h1>
+                                <p className="text-sky-100 text-lg font-medium opacity-90 mt-2">ภารกิจฝึกหัด Malware Hunter ประจำวัน!</p>
+                            </div>
+                        </div>
+
+                        <div className="p-6 md:p-12 min-h-[400px]">
+                            
+                            {screen === 'start' && (
+                                <div className="text-center space-y-10 fade-in">
+                                    <div className="flex justify-center">
+                                        <div className="w-32 h-32 bg-sky-50 rounded-full flex items-center justify-center shadow-inner relative">
+                                            <Icon name="ShieldAlert" className="w-16 h-16 text-sky-600" />
+                                            <div className="absolute -bottom-2 -right-2 bg-red-500 text-white p-2 rounded-full border-4 border-white">
+                                                <Icon name="Bug" className="w-5 h-5" />
+                                            </div>
+                                        </div>
+                                    </div>
+                                    
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                        {LESSONS.map((l, i) => (
+                                            <div key={i} className="p-6 rounded-3xl bg-slate-50 border-2 border-slate-100 hover:border-sky-300 transition-colors group">
+                                                <div className={`w-12 h-12 ${l.color} ${l.iconColor} rounded-2xl flex items-center justify-center mx-auto mb-4 group-hover:scale-110 transition-transform`}>
+                                                    <Icon name={l.icon} className="w-6 h-6" />
+                                                </div>
+                                                <h3 className="font-bold text-slate-800">{l.title}</h3>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <button 
+                                        onClick={() => { setScreen('lesson'); setCurrentIdx(0); playSfx(600); }}
+                                        className="px-16 py-5 bg-blue-600 hover:bg-blue-700 text-white text-2xl font-black rounded-3xl btn-bounce shadow-xl shadow-blue-200"
+                                    >
+                                        เริ่มเรียนรู้กันเลย!
+                                    </button>
+                                </div>
+                            )}
+
+                            {screen === 'lesson' && (
+                                <div className="max-w-2xl mx-auto space-y-8 fade-in text-center">
+                                    <div className={`w-28 h-28 ${LESSONS[currentIdx].color} rounded-[35px] flex items-center justify-center mx-auto shadow-sm`}>
+                                        <Icon name={LESSONS[currentIdx].icon} className={`w-14 h-14 ${LESSONS[currentIdx].iconColor}`} />
+                                    </div>
+                                    <div>
+                                        <h2 className="text-4xl font-black text-slate-800 mb-6">{LESSONS[currentIdx].title}</h2>
+                                        <p className="text-2xl text-slate-600 leading-relaxed font-medium">
+                                            {LESSONS[currentIdx].content}
+                                        </p>
+                                    </div>
+                                    
+                                    <div className="flex justify-between items-center pt-10 border-t border-slate-100">
+                                        <button 
+                                            onClick={() => currentIdx === 0 ? setScreen('start') : setCurrentIdx(currentIdx - 1)}
+                                            className="px-8 py-3 text-slate-400 font-bold hover:text-slate-600 transition"
+                                        > ย้อนกลับ </button>
+                                        <button 
+                                            onClick={() => {
+                                                if (currentIdx < LESSONS.length - 1) setCurrentIdx(currentIdx + 1);
+                                                else { setScreen('game'); setCurrentIdx(0); }
+                                                playSfx(700);
+                                            }}
+                                            className="px-12 py-4 bg-sky-500 hover:bg-sky-600 text-white rounded-2xl font-black btn-bounce shadow-lg shadow-sky-100"
+                                        >
+                                            {currentIdx === LESSONS.length - 1 ? "เริ่มภารกิจ!" : "เข้าใจแล้ว!"}
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {screen === 'game' && (
+                                <div className="fade-in">
+                                    <div className="flex justify-between items-center mb-8 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                                        <div className="flex items-center gap-3">
+                                            <span className="w-10 h-10 bg-sky-600 text-white rounded-full flex items-center justify-center font-black">
+                                                {currentIdx + 1}
+                                            </span>
+                                            <span className="font-bold text-slate-500 uppercase tracking-widest text-sm">ด่านทดสอบที่ {currentIdx + 1}</span>
+                                        </div>
+                                        <div className="text-right">
+                                            <span className="text-[10px] text-slate-400 uppercase font-black">คะแนนปัจจุบัน</span>
+                                            <div className="text-3xl font-black text-sky-600">{score} / 3</div>
+                                        </div>
+                                    </div>
+
+                                    <div className="phone-mockup relative">
+                                        <div className="h-full flex flex-col p-6">
+                                            <div className="flex flex-col items-center mt-6 mb-8 text-center">
+                                                <div className="w-24 h-24 bg-white rounded-[30px] shadow-lg flex items-center justify-center mb-4 border-2 border-slate-50">
+                                                    <Icon name={LEVELS[currentIdx].icon} className="w-14 h-14 text-sky-500" />
+                                                </div>
+                                                <h3 className="text-2xl font-black text-slate-800">{LEVELS[currentIdx].name}</h3>
+                                                <span className={`mt-2 px-4 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${LEVELS[currentIdx].sourceSafe ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                                                    {LEVELS[currentIdx].source}
+                                                </span>
+                                            </div>
+
+                                            <div className="bg-slate-50 rounded-2xl p-5 border border-slate-200 mb-auto shadow-inner">
+                                                <div className="flex items-center gap-2 mb-3 text-red-500">
+                                                    <Icon name="ShieldAlert" className="w-4 h-4" />
+                                                    <span className="text-[11px] font-black uppercase">ขอสิทธิ์เข้าถึง</span>
+                                                </div>
+                                                <p className="text-sm text-slate-700 font-bold leading-relaxed italic">
+                                                    "{LEVELS[currentIdx].permission}"
+                                                </p>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 gap-3 mt-6">
+                                                <button 
+                                                    onClick={() => handleAnswer(true)}
+                                                    className="py-4 bg-white border-2 border-slate-200 rounded-2xl font-black text-slate-700 hover:bg-sky-50 hover:border-sky-400 transition btn-bounce shadow-sm"
+                                                >อนุญาต (Allow)</button>
+                                                <button 
+                                                    onClick={() => handleAnswer(false)}
+                                                    className="py-4 bg-slate-800 text-white rounded-2xl font-black hover:bg-slate-900 transition btn-bounce shadow-lg"
+                                                >ปฏิเสธ (Deny)</button>
+                                            </div>
+                                        </div>
+
+                                        {feedback && (
+                                            <div className="absolute inset-0 bg-white/95 z-50 flex flex-col items-center justify-center text-center p-8 fade-in">
+                                                <div className={`w-24 h-24 rounded-full flex items-center justify-center mb-6 shadow-xl ${feedback.correct ? 'bg-green-500' : 'bg-red-500'}`}>
+                                                    <Icon name={feedback.correct ? "Check" : "X"} className="w-12 h-12 text-white" />
+                                                </div>
+                                                <h3 className={`text-3xl font-black mb-3 ${feedback.correct ? 'text-green-600' : 'text-red-600'}`}>
+                                                    {feedback.title}
+                                                </h3>
+                                                <p className="text-lg text-slate-600 font-medium mb-10 leading-snug">
+                                                    {feedback.text}
+                                                </p>
+                                                <button 
+                                                    onClick={nextLevel}
+                                                    className="w-full py-4 bg-slate-900 text-white rounded-2xl font-black btn-bounce shadow-lg"
+                                                > ไปด่านถัดไป </button>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            {screen === 'final' && (
+                                <div className="text-center py-8 space-y-10 fade-in">
+                                    <div className="flex justify-center">
+                                        <div className="w-48 h-48 bg-yellow-400 rounded-full flex items-center justify-center shadow-2xl shadow-yellow-200 animate-pulse">
+                                            <Icon name="Trophy" className="w-24 h-24 text-white" />
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <h1 className="text-5xl font-black text-slate-800 mb-2">ภารกิจสำเร็จ!</h1>
+                                        <p className="text-2xl text-slate-500 font-medium tracking-tight">คุณคือสุดยอด Malware Hunter แห่งปี</p>
+                                    </div>
+                                    <div className="bg-sky-50 py-10 px-16 rounded-[40px] inline-block border-2 border-sky-100 shadow-inner">
+                                        <span className="text-xs font-black text-sky-600 uppercase tracking-widest block mb-2">คะแนนรวมของคุณ</span>
+                                        <div className="text-8xl font-black text-sky-900 leading-none">
+                                            {score} <span className="text-4xl text-sky-400">/ 3</span>
+                                        </div>
+                                    </div>
+                                    <div className="pt-6">
+                                        <button 
+                                            onClick={() => { setScreen('start'); setScore(0); setCurrentIdx(0); playSfx(440); }}
+                                            className="px-16 py-5 bg-slate-800 hover:bg-slate-900 text-white text-2xl font-black rounded-3xl btn-bounce shadow-2xl"
+                                        >
+                                            เริ่มภารกิจใหม่
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+
+                        </div>
+
+                        <div className="bg-slate-50 border-t border-slate-100 p-4 text-center">
+                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                                Cybersecurity Education Project &copy; 2026
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
